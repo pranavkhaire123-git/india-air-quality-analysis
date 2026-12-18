@@ -97,9 +97,11 @@ def lockdown_comparison(df: pd.DataFrame) -> pd.DataFrame:
     paired = paired.reset_index()
     if len(paired) >= 2:
         test = stats.ttest_rel(paired["aqi_2020"], paired["aqi_2015_2019"])
+        differences = paired["difference_2020_minus_baseline"]
         paired.attrs["paired_t_statistic"] = float(test.statistic)
         paired.attrs["p_value"] = float(test.pvalue)
-        paired.attrs["mean_difference"] = float(paired["difference_2020_minus_baseline"].mean())
+        paired.attrs["mean_difference"] = float(differences.mean())
+        paired.attrs["cohens_dz"] = float(differences.mean() / differences.std(ddof=1)) if differences.std(ddof=1) else np.nan
     return paired
 
 
@@ -137,16 +139,17 @@ def make_figures(summaries: dict[str, pd.DataFrame], out: Path) -> None:
 
 def run(input_path: str | Path, output_path: str | Path) -> dict[str, pd.DataFrame]:
     out = Path(output_path)
-    out.mkdir(parents=True, exist_ok=True)
+    table_dir = out / "tables"
+    table_dir.mkdir(parents=True, exist_ok=True)
     df = load_data(input_path)
     missing, city_quality = quality_audit(df)
     summaries = build_summaries(df)
     lockdown = lockdown_comparison(df)
-    missing.to_csv(out / "tables_missingness.csv", index=False)
-    city_quality.to_csv(out / "tables_city_quality.csv", index=False)
+    missing.to_csv(table_dir / "missingness.csv", index=False)
+    city_quality.to_csv(table_dir / "city_data_quality.csv", index=False)
     for name, table in summaries.items():
-        table.to_csv(out / f"{name}.csv", index=False)
-    lockdown.to_csv(out / "lockdown_comparison.csv", index=False)
+        table.to_csv(table_dir / f"{name}.csv", index=False)
+    lockdown.to_csv(table_dir / "lockdown_comparison.csv", index=False)
     make_figures(summaries, out)
     print(f"Rows: {len(df):,} | Cities: {df[CITY].nunique(dropna=True)}")
     print("Top city-season priorities:")
@@ -154,6 +157,7 @@ def run(input_path: str | Path, output_path: str | Path) -> dict[str, pd.DataFra
     if "p_value" in lockdown.attrs:
         print(f"Paired t-test p-value: {lockdown.attrs['p_value']:.6g}")
         print(f"Mean paired difference: {lockdown.attrs['mean_difference']:.2f} AQI points")
+        print(f"Cohen's dz: {lockdown.attrs['cohens_dz']:.3f}")
     return summaries
 
 
